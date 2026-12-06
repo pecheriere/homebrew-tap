@@ -50,6 +50,17 @@ landfall version this tap has had, and another file through which Homebrew could
 take something else for landfall's formula. That check and `scope`, below,
 together keep anything but the verified formula out of a bump.
 
+## Buildpool
+
+After the first signed stable release lands, install the CLI and controller with
+`brew install pecheriere/tap/buildpool`. The controller command is `buildpool serve`.
+The tap watches published stable Buildpool releases on the same schedule as
+Warden and Landfall. It verifies the release tag against
+[`buildpool-release-signers`](buildpool-release-signers) and checks that the tagged
+GitHub Actions build attested its checksum manifest for that commit. It renders
+the formula from those checksums, then verifies and tests the formula before
+merging. Both the first formula and later updates use this path.
+
 ## How a release gets here
 
 1. The maintainer publishes a release: warden's with its signed manifest,
@@ -61,8 +72,8 @@ together keep anything but the verified formula out of a bump.
    tests it on each platform. The pull request merges when every required check
    passes. Nobody reviews it first: the checks are the gate.
 
-Only a change to an existing formula merges that way. Any other change, including
-a new or moved formula file, merges only if the maintainer signed each of its
+Changes to an existing formula and Buildpool's verified first formula merge that way.
+Any other change merges only if the maintainer signed each of its
 commits with a key in [`maintainer-signers`](maintainer-signers): CI's `scope`
 check refuses it otherwise.
 

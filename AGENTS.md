@@ -31,6 +31,8 @@ The database runs as a local Dolt server that `bd` starts on demand. Its data li
 | `Formula/landfall.rb` | landfall's formula, byte for byte the `landfall.rb` a stable landfall release ships, written by `scripts/landfall.py fetch`; never edit it by hand. It arrives with the first stable release |
 | `scripts/landfall.py` | fetches that asset once the release's signed tag and its attestation check out, never going back; CI runs its `check-tree` |
 | `landfall-release-signers` | the landfall-release key the release tag must be signed with, a copy of landfall's `crates/cli/assets/release-signers` |
+| `scripts/buildpool.py` | renders Buildpool from the published stable release after verifying the signed tag and attested checksum manifest |
+| `buildpool-release-signers` | allowed SSH signing keys for Buildpool release tags |
 | `scripts/testdata/v0.1.0-rc.1/` | landfall 0.1.0-rc.1's real tag object and its `landfall.rb`, saved as `asset` because check-tree refuses any other file named `landfall.rb`; test fixtures only |
 | `.github/workflows/bump.yml` | every hour, renders each formula from its project's latest release and opens an auto-merging pull request for each that changed, one matrix leg per formula |
 

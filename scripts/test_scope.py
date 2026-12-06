@@ -69,6 +69,18 @@ class ScopeTest(unittest.TestCase):
         self.write("Formula/warden.rb", "v2\n")
         self.assertIn("only a formula bump", self.decide(self.commit("bump", signed=False)))
 
+    def test_buildpool_first_formula_needs_the_verifier_on_the_base(self) -> None:
+        self.write("Formula/buildpool.rb", "v1\n")
+        head = self.commit("first formula", signed=False)
+        with self.assertRaisesRegex(scope.ScopeError, "must be signed"):
+            self.decide(head)
+        self.git("reset", "--hard", self.base)
+        self.write("scripts/buildpool.py", "print('check')\n")
+        self.write("buildpool-release-signers", "test\n")
+        self.base = self.commit("add verifier", signed=True)
+        self.write("Formula/buildpool.rb", "v1\n")
+        self.assertIn("only a formula bump", self.decide(self.commit("first formula", signed=False)))
+
     def test_unsigned_change_to_anything_else_fails(self) -> None:
         self.write("Formula/warden.rb", "v2\n")
         self.write("README.md", "changed\n")

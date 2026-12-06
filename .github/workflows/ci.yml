@@ -226,10 +226,25 @@ jobs:
             exit 1
           fi
 
-  # The formula job's steps for landfall. A separate job, because folding
-  # landfall into the formula matrix would rename the checks main requires.
+      - name: Check Buildpool's formula against the published signed release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f base/scripts/buildpool.py ] && [ -f base/buildpool-release-signers ]; then
+            mode=online
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then mode=offline; fi
+            python3 -I base/scripts/buildpool.py check-tree change base "$mode"
+          elif [ -e base/scripts/buildpool.py ] || [ -e base/buildpool-release-signers ] ||
+              git -C base cat-file -e HEAD:Formula/buildpool.rb 2>/dev/null ||
+              git -C change cat-file -e HEAD:Formula/buildpool.rb 2>/dev/null; then
+            echo "::error::Buildpool's verifier and signers must be on main before its first formula"
+            exit 1
+          fi
+
+  # The existing check names also cover the Buildpool installs.
   landfall-formula:
     name: landfall-formula (${{ matrix.platform }})
+    needs: [landfall-manifest, scope]
     strategy:
       fail-fast: false
       matrix:
@@ -249,13 +264,13 @@ jobs:
         if: hashFiles('Formula/landfall.rb') == ''
         run: echo "No Formula/landfall.rb until landfall's first stable release; nothing to install."
       - name: Put Homebrew on the PATH
-        if: hashFiles('Formula/landfall.rb') != ''
+        if: hashFiles('Formula/landfall.rb', 'Formula/buildpool.rb') != ''
         run: |
           if ! command -v brew > /dev/null; then
             echo /home/linuxbrew/.linuxbrew/bin >> "$GITHUB_PATH"
           fi
       - name: Tap this checkout
-        if: hashFiles('Formula/landfall.rb') != ''
+        if: hashFiles('Formula/landfall.rb', 'Formula/buildpool.rb') != ''
         run: |
           brew update --quiet
           brew --version
@@ -274,3 +289,9 @@ jobs:
         run: |
           brew style pecheriere/tap/landfall
           brew audit --strict --online pecheriere/tap/landfall
+
+      - name: Install and test Buildpool
+        if: hashFiles('Formula/buildpool.rb') != ''
+        run: |
+          brew install pecheriere/tap/buildpool
+          brew test pecheriere/tap/buildpool
