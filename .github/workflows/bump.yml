@@ -6,8 +6,9 @@ name: bump
 # holds no secret: scripts/formula.py refuses warden's manifest unless its
 # signature verifies against release-signers, and scripts/landfall.py refuses
 # landfall's formula unless its tag's signature verifies against
-# landfall-release-signers and its build provenance attestation checks out. Both
-# refuse a version older than main's, and releases/latest is never a pre-release.
+# landfall-release-signers and its build provenance attestation checks out.
+# Buildpool requires a signed tag and the attested checksums of a stable release.
+# Every verifier refuses a version older than main's.
 #
 # `propose` opens a pull request for the formula if it changed, with auto-merge
 # on. It runs nothing from this repository, uses no checkout, and reads the
@@ -53,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        formula: [warden, landfall]
+        formula: [warden, landfall, buildpool]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -93,12 +94,17 @@ jobs:
           fi
           echo "${tag#v}" > "$RUNNER_TEMP/version"
           python3 -I scripts/landfall.py fetch "${tag#v}" Formula/landfall.rb
+      - name: Render Buildpool's formula from its latest signed stable release
+        if: matrix.formula == 'buildpool'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/buildpool.py update > "$RUNNER_TEMP/version"
       - name: Keep the formula if it changed
         id: collect
         env:
           FORMULA: ${{ matrix.formula }}
         run: |
-          if git diff --quiet -- "Formula/$FORMULA.rb"; then
+          if [ -z "$(git status --porcelain -- "Formula/$FORMULA.rb")" ]; then
             echo "Formula/$FORMULA.rb is unchanged: nothing to propose."
             exit 0
           fi
@@ -107,7 +113,10 @@ jobs:
           cp "Formula/$FORMULA.rb" "$out/formula.rb"
           mv "$RUNNER_TEMP/version" "$out/version"
           git rev-parse HEAD > "$out/base-commit"
-          git rev-parse "HEAD:Formula/$FORMULA.rb" > "$out/base-blob"
+          if ! git rev-parse --verify "HEAD:Formula/$FORMULA.rb" > "$out/base-blob"; then
+            [ "$FORMULA" = buildpool ]
+            echo absent > "$out/base-blob"
+          fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.collect.outputs.changed == 'true'
@@ -144,7 +153,7 @@ jobs:
           formulae=()
           while IFS= read -r name; do
             [ -n "$name" ] || continue
-            if ! [[ "$name" =~ ^formula-(warden|landfall)$ ]]; then
+            if ! [[ "$name" =~ ^formula-(warden|landfall|buildpool)$ ]]; then
               echo "::error::this run has an artifact render does not make: $name"
               exit 1
             fi
@@ -182,8 +191,7 @@ jobs:
           merge-multiple: true
       # The commit is made through the API with GITHUB_TOKEN, so it carries
       # GitHub's signature, not the maintainer's. It passes CI's scope check only
-      # because it modifies an existing Formula/<name>.rb, as a regular file, and
-      # nothing else.
+      # because it changes only the checked formula, as a regular file.
       - name: Open a pull request for the formula, with auto-merge on
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -200,12 +208,17 @@ jobs:
           version=$(cat formula/version)
           base_commit=$(cat formula/base-commit)
           base_blob=$(cat formula/base-blob)
-          if ! [[ "$NAME" =~ ^(warden|landfall)$ && "$REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ \
-              && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$base_commit" =~ $sha && "$base_blob" =~ $sha ]]; then
+          if ! [[ "$NAME" =~ ^(warden|landfall|buildpool)$ && "$REPO" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ \
+              && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$base_commit" =~ $sha ]]; then
             echo "::error::the render job's output for $NAME is malformed"
             exit 1
           fi
+          if ! [[ "$base_blob" =~ $sha || ( "$NAME" = buildpool && "$base_blob" = absent ) ]]; then
+            echo "::error::the render job reported an invalid base for $NAME"
+            exit 1
+          fi
           branch=$NAME-$version
+          resume=false
           # 404 means there is no such branch; anything else but success is an error.
           status=$(gh api "repos/$REPO/branches/$branch" --include 2> /dev/null | awk 'NR == 1 { print $2 }' || true)
           if [ "$status" = 200 ]; then
@@ -227,10 +240,15 @@ jobs:
               else
                 echo "$out"
               fi
-            else
-              echo "::warning::branch $branch exists but has no open pull request, so $NAME $version is not proposed: open one from it, or delete the branch and rerun this workflow"
+              exit 0
             fi
-            exit 0
+            previous=$(gh pr list --repo "$REPO" --head "$branch" --state all --json number --jq '.[0].number // ""')
+            if [ "$NAME" != buildpool ] || [ -n "$previous" ]; then
+              echo "::warning::branch $branch exists but has no open pull request"
+              exit 0
+            fi
+            # A previous run can have written the branch or commit before the PR API failed.
+            resume=true
           elif [ "$status" != 404 ]; then
             echo "::error::cannot check for a branch $branch (HTTP ${status:-none}): is HOMEBREW_TAP_TOKEN valid?"
             exit 1
@@ -247,20 +265,37 @@ jobs:
             echo "::error::main moved since render read it ($base_commit, now $main_commit), so $NAME $version is not proposed: the next run renders from the new main"
             exit 1
           fi
-          main_blob=$(gh api "repos/$REPO/contents/Formula/$NAME.rb?ref=$main_commit" --jq .sha)
-          if [ "$main_blob" != "$base_blob" ]; then
-            echo "::error::Formula/$NAME.rb on main is not the one render started from, so $NAME $version is not proposed"
-            exit 1
+          formula_sha=()
+          if [ "$base_blob" != absent ]; then
+            main_blob=$(gh api "repos/$REPO/contents/Formula/$NAME.rb?ref=$main_commit" --jq .sha)
+            if [ "$main_blob" != "$base_blob" ]; then
+              echo "::error::Formula/$NAME.rb on main is not the one render started from, so $NAME $version is not proposed"
+              exit 1
+            fi
+            formula_sha=(-f "sha=$main_blob")
           fi
           # An assignment, so that set -e stops the run if base64 fails; inside
           # the gh arguments, its failure would go unnoticed.
           content=$(base64 -w0 formula/formula.rb)
-          gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$branch" -f "sha=$main_commit" > /dev/null
-          GH_TOKEN=$COMMIT_TOKEN gh api -X PUT "repos/$REPO/contents/Formula/$NAME.rb" \
-            -f "message=$NAME $version" \
-            -f "content=$content" \
-            -f "sha=$main_blob" \
-            -f "branch=$branch" > /dev/null
+          branch_commit=$main_commit
+          if [ "$resume" = true ]; then
+            branch_commit=$(gh api "repos/$REPO/git/ref/heads/$branch" --jq .object.sha)
+          else
+            gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$branch" -f "sha=$main_commit" > /dev/null
+          fi
+          if [ "$branch_commit" = "$main_commit" ]; then
+            GH_TOKEN=$COMMIT_TOKEN gh api -X PUT "repos/$REPO/contents/Formula/$NAME.rb" \
+              -f "message=$NAME $version" \
+              -f "content=$content" \
+              "${formula_sha[@]}" \
+              -f "branch=$branch" > /dev/null
+          else
+            existing=$(gh api "repos/$REPO/contents/Formula/$NAME.rb?ref=$branch_commit" --jq .content | tr -d '\n')
+            if [ "$existing" != "$content" ]; then
+              echo "::error::the existing $branch holds a different formula"
+              exit 1
+            fi
+          fi
           url=$(gh pr create --repo "$REPO" --base main --head "$branch" \
             --title "$NAME $version" \
             --body "Bumps the formula to $NAME $version, its project's latest release, verified by this repository's scripts. It merges by itself once the required checks pass.

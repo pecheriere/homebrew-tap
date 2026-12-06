@@ -4,7 +4,7 @@ Usage:
   python3 -I scripts/scope.py <repository> <base-commit> <head-commit>
 
 A bump that only modifies a formula in FORMULAE, as a regular file, is covered
-by the manifest check and passes here. Any other change, such as another file,
+by the manifest check. The first verified Buildpool formula may also be added. Any other change, such as another file,
 a new, deleted or renamed file, a symbolic link or a second formula elsewhere
 under Formula/, passes only if every commit in the pull request carries a good
 SSH signature from a key in maintainer-signers, the maintainer's commit keys.
@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 # The formulae the bump workflow may bump on its own.
-FORMULAE = ("warden", "landfall")
+FORMULAE = ("warden", "landfall", "buildpool")
 MAINTAINER_SIGNERS = Path(__file__).resolve().parent.parent / "maintainer-signers"
 REGULAR_FILE = "100644"
 
@@ -60,6 +60,12 @@ def mode(repo: Path, commit: str, path: str) -> str:
 def formula_bump_only(repo: Path, base: str, head: str) -> bool:
     found = changes(repo, base, head)
     allowed = {f"Formula/{name}.rb" for name in FORMULAE}
+    if found == [("A", "Formula/buildpool.rb")]:
+        # The base's required release check verifies the initial formula too.
+        return all(
+            mode(repo, base, path) == REGULAR_FILE
+            for path in ("scripts/buildpool.py", "buildpool-release-signers")
+        ) and mode(repo, head, "Formula/buildpool.rb") == REGULAR_FILE
     return bool(found) and all(
         status == "M" and path in allowed and mode(repo, head, path) == REGULAR_FILE for status, path in found
     )
