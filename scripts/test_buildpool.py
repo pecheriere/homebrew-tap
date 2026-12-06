@@ -1,5 +1,7 @@
 """Regression tests for the published release and checksum boundaries."""
 
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -20,7 +22,23 @@ class BuildpoolTest(unittest.TestCase):
             [{"tag_name": "v0.9.1", "draft": False, "prerelease": False}],
         ]
         with patch.object(buildpool, "gh_json", return_value=pages):
-            self.assertEqual("0.10.0", buildpool.latest())
+            self.assertEqual(["0.10.0", "0.9.1"], buildpool.stable_versions())
+
+    def test_update_skips_an_unsigned_newer_release(self):
+        failure = buildpool.UntrustedTag("v0.2.0 is a lightweight tag")
+        with (
+            patch.object(buildpool, "stable_versions", return_value=["0.2.0", "0.1.0"]),
+            patch.object(buildpool, "render", side_effect=[failure, b"verified formula"]),
+            patch.object(buildpool.landfall, "formula_at", return_value=None),
+            patch.object(buildpool.landfall, "history", return_value=[]),
+            patch.object(Path, "write_bytes") as write,
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            buildpool.update()
+        write.assert_called_once_with(b"verified formula")
+        self.assertEqual("0.1.0", output.getvalue().strip())
+        self.assertIn("v0.2.0", errors.getvalue())
 
     def test_rejects_missing_or_duplicate_checksums(self):
         names = buildpool.filenames("0.1.0")

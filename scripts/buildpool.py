@@ -25,6 +25,10 @@ class BuildpoolError(Exception):
     pass
 
 
+class UntrustedTag(BuildpoolError):
+    pass
+
+
 def version_key(version: str) -> tuple[int, ...]:
     match = VERSION.fullmatch(version)
     if match is None:
@@ -47,11 +51,10 @@ def gh_json(endpoint: str, *args: str):
     return json.loads(landfall.run(["gh", "api", "--hostname", "github.com", *args, endpoint], f"looking up {endpoint}"))
 
 
-def latest() -> str | None:
+def stable_versions() -> list[str]:
     pages = gh_json(f"repos/{REPO}/releases?per_page=100", "--paginate", "--slurp")
     versions = (release_version(release) for page in pages for release in page)
-    return max((version for version in versions if version is not None),
-               key=version_key, default=None)
+    return sorted({version for version in versions if version is not None}, key=version_key, reverse=True)
 
 
 def verify_tag(version: str) -> str:
@@ -60,10 +63,15 @@ def verify_tag(version: str) -> str:
         landfall.git(Path(tmp), "init", "--bare", "-q")
         landfall.git(Path(tmp), "fetch", "-q", "--no-tags", "--depth=1",
                      f"https://github.com/{REPO}.git", f"+{ref}:{ref}")
+        if landfall.git(Path(tmp), "cat-file", "-t", ref).strip() != b"tag":
+            raise UntrustedTag(f"v{version} is a lightweight tag")
         raw = landfall.git(Path(tmp), "cat-file", "tag", ref)
-        commit, _, _ = landfall.split_tag(raw, version)
-        landfall.git(Path(tmp), "-c", "gpg.format=ssh",
-                     "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}", "verify-tag", ref)
+        try:
+            commit, _, _ = landfall.split_tag(raw, version)
+            landfall.git(Path(tmp), "-c", "gpg.format=ssh",
+                         "-c", f"gpg.ssh.allowedSignersFile={SIGNERS}", "verify-tag", ref)
+        except landfall.LandfallError as exc:
+            raise UntrustedTag(f"v{version} does not have a trusted release tag signature") from exc
         return commit
 
 
@@ -149,17 +157,21 @@ def check_floor(version: str, new: bytes, base: bytes | None, history: list[str]
 
 
 def update() -> None:
-    version = latest()
-    if version is None:
-        return
     existing = landfall.formula_at(Path("."), "HEAD", FORMULA)
-    # The base commit already verified the exact formula of this version.
-    if existing is not None and landfall.decoded_version(existing, FORMULA) == version:
+    installed = landfall.decoded_version(existing, FORMULA) if existing is not None else None
+    for version in stable_versions():
+        # The base commit already verified the exact formula of this version.
+        if version == installed:
+            return
+        try:
+            formula = render(version)
+        except UntrustedTag as exc:
+            print(f"warning: skipping {exc}", file=sys.stderr)
+            continue
+        check_floor(version, formula, existing, landfall.history(Path("."), "HEAD", FORMULA))
+        Path(FORMULA).write_bytes(formula)
+        print(version)
         return
-    formula = render(version)
-    check_floor(version, formula, existing, landfall.history(Path("."), "HEAD", FORMULA))
-    Path(FORMULA).write_bytes(formula)
-    print(version)
 
 
 def check_tree(change: Path, base: Path, offline: bool) -> None:
