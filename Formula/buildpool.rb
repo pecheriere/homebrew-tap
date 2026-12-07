@@ -1,22 +1,22 @@
 class Buildpool < Formula
   desc "Remote build pool client and controller"
   homepage "https://github.com/pecheriere/buildpool"
-  version "0.2.0"
+  version "0.2.1"
 
   on_macos do
     depends_on arch: :arm64
-    url "https://github.com/pecheriere/buildpool/releases/download/v0.2.0/buildpool-0.2.0-macos-arm64.tar.gz"
-    sha256 "0920d825f720a2dc7dfd0a942aa2406f97680dcb429204fd4206b3e65d56b5c0"
+    url "https://github.com/pecheriere/buildpool/releases/download/v0.2.1/buildpool-0.2.1-macos-arm64.tar.gz"
+    sha256 "0e53a4627eb8784be3fd994e8a5567f304f4c8697de9bb44cb26f452ad1f8cc8"
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/pecheriere/buildpool/releases/download/v0.2.0/buildpool-0.2.0-linux-arm64.tar.gz"
-      sha256 "854d36e38fbde422a1eaa62bf7324069912717a68291d9fb2e8b6586a5e2c747"
+      url "https://github.com/pecheriere/buildpool/releases/download/v0.2.1/buildpool-0.2.1-linux-arm64.tar.gz"
+      sha256 "edd6cb718587d0ee203d75830057923cb2a6b30ee708bb08e0269f0f04a95178"
     end
     on_intel do
-      url "https://github.com/pecheriere/buildpool/releases/download/v0.2.0/buildpool-0.2.0-linux-amd64.tar.gz"
-      sha256 "9044ecc6f9f525b7095e8ec65ff301af54e291ccb9cddcabef9ecf34f0e58e28"
+      url "https://github.com/pecheriere/buildpool/releases/download/v0.2.1/buildpool-0.2.1-linux-amd64.tar.gz"
+      sha256 "703bb237cccd4910cd488d114210ed43b22fcf124137145b6a6bfb6054846473"
     end
   end
 
