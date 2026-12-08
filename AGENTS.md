@@ -64,11 +64,13 @@ The database runs as a local Dolt server that `bd` starts on demand. Its data li
   pull request that adds it only when the add is that pull request's only change,
   the added formula is a regular file, and `scripts/buildpool.py` and
   `buildpool-release-signers` are regular files on the base. A later bump modifies
-  it unsigned like the others; any other change needs the maintainer's signature.
-- CI's `landfall-manifest` job runs the base's `scripts/buildpool.py check-tree`
-  and `buildpool-release-signers`, and checks the formula against the release's
-  signed tag and attested checksums. On a pull request it does not re-verify a
-  formula that is unchanged from the base.
+  it without the maintainer's signature, like the others; any other change to it
+  needs every commit signed by a key in `maintainer-signers`.
+- CI's `landfall-manifest` job also checks Buildpool's formula: it runs
+  `scripts/buildpool.py check-tree` from the base commit, with the base's
+  `buildpool-release-signers`, and checks the formula against its release's signed
+  tag and attested checksums. On a pull request it does not re-verify a formula
+  that is unchanged from the base.
 - Release candidates are never published here: `scripts/landfall.py` refuses a
   pre-release version and a release GitHub marks as a pre-release. To try the
   checks on one, `fetch --allow-prerelease <version> <file>` writes only a new
@@ -86,10 +88,10 @@ The database runs as a local Dolt server that `bd` starts on demand. Its data li
   check, which is the pull request that adds it; a base with some of it but not all
   fails. `check-tree` and `scope` together are the guarantee: `scope` refuses any
   new file without the maintainer's signature, except Buildpool's first formula,
-  which the Buildpool check verifies. That covers what `check-tree` does not look
-  for, such as an external command.
+  which `landfall-manifest` verifies. `scope`'s refusal covers what `check-tree`
+  does not look for, such as an external command.
 - Once `Formula/landfall.rb` exists, a pull request that changes it, and every push
-  to `main`, re-verifies it over the network: if landfall's release, its asset or
+  to `main`, re-verify it over the network: if landfall's release, its asset or
   its attestation goes away, or GitHub's API is down, `landfall-manifest` fails
   there. A pull request that leaves the formula as the base has it skips the
   network checks and still runs the offline ones.
@@ -113,9 +115,9 @@ The database runs as a local Dolt server that `bd` starts on demand. Its data li
 - Anything but a formula bump needs every commit signed by a key in
   `maintainer-signers`, or `scope` fails. A change to `scripts/`,
   `release-signers`, `landfall-release-signers`, `buildpool-release-signers`,
-  `maintainer-signers` or the workflows changes what lets a bump merge by itself: only the maintainer merges
-  one, after reading it. This overrides any general rule that lets an agent merge
-  its own pull requests.
+  `maintainer-signers` or the workflows changes what lets a bump merge by itself:
+  only the maintainer merges one, after reading it. This overrides any general
+  rule that lets an agent merge its own pull requests.
 - `scope` accepts any commit signed by a listed key, and the workflow's token can
   recreate a signed commit and merge pull requests. So a signed branch or pull
   request based on the current `main` can be landed with the token alone: delete
