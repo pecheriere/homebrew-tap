@@ -56,13 +56,19 @@ The database runs as a local Dolt server that `bd` starts on demand. Its data li
   run `python3 -I scripts/landfall.py fetch <version> Formula/landfall.rb` for the
   first stable release and commit that file alone. `bump` skips landfall until the
   file exists, and could not add it anyway: `scope` passes an unsigned pull request
-  only when it modifies an existing formula. Every later bump is automatic.
+  only when it modifies an existing formula, or adds Buildpool's first formula (next
+  bullet). Every later bump is automatic.
 - Buildpool's formula is written by `scripts/buildpool.py` from its published
-  stable release, and `bump` updates it like the others. `scope` passes an
-  unsigned pull request that adds it only when `scripts/buildpool.py` and
-  `buildpool-release-signers` are already on the base; any other change to it
-  follows the rules above. CI's release check verifies the formula against the
-  signed tag.
+  stable release. `bump` adds it when it is absent and updates it after that,
+  taking the highest stable release whose tag verifies. `scope` passes an unsigned
+  pull request that adds it only when the add is that pull request's only change,
+  the added formula is a regular file, and `scripts/buildpool.py` and
+  `buildpool-release-signers` are regular files on the base. A later bump modifies
+  it unsigned like the others; any other change needs the maintainer's signature.
+- CI's `landfall-manifest` job runs the base's `scripts/buildpool.py check-tree`
+  and `buildpool-release-signers`, and checks the formula against the release's
+  signed tag and attested checksums. On a pull request it does not re-verify a
+  formula that is unchanged from the base.
 - Release candidates are never published here: `scripts/landfall.py` refuses a
   pre-release version and a release GitHub marks as a pre-release. To try the
   checks on one, `fetch --allow-prerelease <version> <file>` writes only a new
@@ -79,11 +85,14 @@ The database runs as a local Dolt server that `bd` starts on demand. Its data li
   `main`. The change's own script runs only when the base has no part of landfall's
   check, which is the pull request that adds it; a base with some of it but not all
   fails. `check-tree` and `scope` together are the guarantee: `scope` refuses any
-  new file without the maintainer's signature, which covers what `check-tree` does
-  not look for, such as an external command.
-- Once `Formula/landfall.rb` exists, every pull request, warden's bumps included,
-  re-verifies it over the network: if landfall's release, its asset or its
-  attestation goes away, or GitHub's API is down, `landfall-manifest` fails there.
+  new file without the maintainer's signature, except Buildpool's first formula,
+  which the Buildpool check verifies. That covers what `check-tree` does not look
+  for, such as an external command.
+- Once `Formula/landfall.rb` exists, a pull request that changes it, and every push
+  to `main`, re-verifies it over the network: if landfall's release, its asset or
+  its attestation goes away, or GitHub's API is down, `landfall-manifest` fails
+  there. A pull request that leaves the formula as the base has it skips the
+  network checks and still runs the offline ones.
 - Before you push:
 
   ```sh
@@ -97,14 +106,14 @@ The database runs as a local Dolt server that `bd` starts on demand. Its data li
   ```
 
 - Every commit is signed off with `git commit -s`, as in warden: an agent commits
-  with it under the maintainer's configured identity and signing key, only for
-  work the maintainer asked for. The bump commits `bump` makes carry none: a
+  with it only under the maintainer's configured identity and signing key, and
+  only for work the maintainer asked for. The bump commits `bump` makes carry none: a
   person has not made them, and the release they follow is what the maintainer
   approved. `main` takes squash merges only, and commits must be signed.
 - Anything but a formula bump needs every commit signed by a key in
   `maintainer-signers`, or `scope` fails. A change to `scripts/`,
-  `release-signers`, `landfall-release-signers`, `maintainer-signers` or the
-  workflows changes what lets a bump merge by itself: only the maintainer merges
+  `release-signers`, `landfall-release-signers`, `buildpool-release-signers`,
+  `maintainer-signers` or the workflows changes what lets a bump merge by itself: only the maintainer merges
   one, after reading it. This overrides any general rule that lets an agent merge
   its own pull requests.
 - `scope` accepts any commit signed by a listed key, and the workflow's token can
