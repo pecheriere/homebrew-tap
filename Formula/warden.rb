@@ -10,19 +10,19 @@ class Warden < Formula
     depends_on arch: :arm64
 
     on_arm do
-      url "https://github.com/pecheriere/warden/releases/download/v0.19.0/warden-0.19.0-macos-arm64.tar.gz"
-      sha256 "d75956425a165aba6faf0c2e7563387f1805e1777c07a591a70c94af1218e435"
+      url "https://github.com/pecheriere/warden/releases/download/v0.20.0/warden-0.20.0-macos-arm64.tar.gz"
+      sha256 "5fbbc8f798f3d7db857260c4311b987a0a0bf5c438dbc0caa33985cc1a20d996"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/pecheriere/warden/releases/download/v0.19.0/warden-0.19.0-linux-arm64.tar.gz"
-      sha256 "d6364380510ac7016bc8843244e9f0d787d2fc960aa99a2c91ab48b468e0a463"
+      url "https://github.com/pecheriere/warden/releases/download/v0.20.0/warden-0.20.0-linux-arm64.tar.gz"
+      sha256 "de171bc45fa987093007627f6bccad684809fff90b1716aed210f38bce483980"
     end
     on_intel do
-      url "https://github.com/pecheriere/warden/releases/download/v0.19.0/warden-0.19.0-linux-amd64.tar.gz"
-      sha256 "4d65006ffd41930d234d1ebc42f813870f716db3ddc81507b176d081df5f82c4"
+      url "https://github.com/pecheriere/warden/releases/download/v0.20.0/warden-0.20.0-linux-amd64.tar.gz"
+      sha256 "e234a8e37ae760f106c6e0993855f284ec6160af9b4d76c75547a38b62b96daa"
     end
   end
 
